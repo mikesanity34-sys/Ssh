@@ -1,0 +1,52 @@
+name: Slaughterhouse APK
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GAMEDIR: ssh
+    steps:
+      - name: Download hlsdk-portable
+        uses: actions/checkout@v4
+        with:
+          repository: FWGS/hlsdk-portable
+          ref: b562490665c48d273f352d62228577cd003c4d92
+          submodules: recursive
+
+      - name: Download my patch
+        uses: actions/checkout@v4
+        with:
+          path: mine
+
+      - name: Apply the patch
+        run: |
+          ZIP=$(find mine -maxdepth 1 -type f -iname 'ssh-patch*.zip' | head -n1)
+          if [ -z "$ZIP" ]; then echo "NO PATCH ZIP FOUND"; ls mine; exit 1; fi
+          unzip -o "$ZIP"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set mod folder, app ID and name
+        run: |
+          cd android
+          sed -i -E "s/(\"gamedir\", *)\"[^\"]*\"/\1\"$GAMEDIR\"/" app/src/main/java/su/xash/hlsdk/MainActivity.java
+          perl -0pi -e 's/(su\.xash\.engine\.gamedir"\s+android:value=")[^"]*/$1$ENV{GAMEDIR}/' app/src/main/AndroidManifest.xml
+          sed -i -E "s/(applicationId *)'[^']*'/\1'su.xash.hlsdk.slaughterhouse'/" app/build.gradle
+          sed -i 's/android:label="hlsdk-portable"/android:label="Scientist Slaughterhouse"/' app/src/main/AndroidManifest.xml
+          grep -n "$GAMEDIR" app/src/main/java/su/xash/hlsdk/MainActivity.java app/src/main/AndroidManifest.xml
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slaughterhouse-apk
+          path: android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
